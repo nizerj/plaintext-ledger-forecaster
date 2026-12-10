@@ -1,0 +1,179 @@
+; Synthetic 6-month household ledger fixture (Jan 2025 - Jun 2025)
+
+2025-01-01 open Assets:Bank:Checking USD
+2025-01-01 open Assets:Bank:Savings USD
+2025-01-01 open Assets:Cash:Travel EUR
+2025-01-01 open Liabilities:Card:MainCard USD
+2025-01-01 open Equity:Opening-Balances USD,EUR
+2025-01-01 open Income:Salary USD
+2025-01-01 open Income:Interest USD
+2025-01-01 open Expenses:Housing:Rent USD
+2025-01-01 open Expenses:Food:Groceries USD
+2025-01-01 open Expenses:Utilities:Electric USD
+2025-01-01 open Expenses:Transit USD
+2025-01-01 open Expenses:Travel:Dining EUR
+
+2025-01-01 * "Opening Balances" "Initial household balances"
+  Assets:Bank:Checking          8500.00 USD
+  Assets:Bank:Savings          22000.00 USD
+  Liabilities:Card:MainCard     -450.00 USD
+  Equity:Opening-Balances     -30050.00 USD
+
+2025-01-01 * "Opening Travel Cash" "Leftover EUR travel reserve"
+  Assets:Cash:Travel             600.00 EUR
+  Equity:Opening-Balances
+
+; --- January 2025 ---
+2025-01-02 * "Riverbend Properties" "January apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-01-15 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-01-18 * "Fresh Market" "Weekly groceries"
+  Expenses:Food:Groceries        285.40 USD
+  Liabilities:Card:MainCard
+
+2025-01-24 * "Metro Grid" "Monthly electric bill"
+  Expenses:Utilities:Electric    112.60 USD
+  Assets:Bank:Checking
+
+2025-01-28 * "Card Payment" "Pay off MainCard balance"
+  Liabilities:Card:MainCard      735.40 USD
+  Assets:Bank:Checking
+
+2025-01-31 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-02-01 balance Assets:Bank:Checking 12502.00 USD
+2025-02-01 balance Liabilities:Card:MainCard 0.00 USD
+
+; --- February 2025 ---
+2025-02-02 * "Riverbend Properties" "February apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-02-14 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-02-16 * "Fresh Market" "Groceries"
+  Expenses:Food:Groceries        310.00 USD
+  Liabilities:Card:MainCard
+
+2025-02-22 * "City Transit" "Monthly commuter pass"
+  Expenses:Transit               120.00 USD
+  Liabilities:Card:MainCard
+
+2025-02-28 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-02-28 * "Savings Transfer" "Monthly automated savings"
+  Assets:Bank:Savings           1500.00 USD
+  Assets:Bank:Checking
+
+; --- March 2025 ---
+2025-03-02 * "Riverbend Properties" "March apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-03-10 * "Card Payment" "Clear February charges"
+  Liabilities:Card:MainCard      430.00 USD
+  Assets:Bank:Checking
+
+2025-03-14 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-03-20 * "Fresh Market" "Groceries"
+  Expenses:Food:Groceries        342.15 USD
+  Liabilities:Card:MainCard
+
+2025-03-25 * "Metro Grid" "Monthly electric bill"
+  Expenses:Utilities:Electric    104.20 USD
+  Assets:Bank:Checking
+
+2025-03-28 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-03-31 * "Credit Union" "Quarterly savings interest"
+  Assets:Bank:Savings            185.00 USD
+  Income:Interest
+
+; --- April 2025 ---
+2025-04-02 * "Riverbend Properties" "April apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-04-11 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-04-15 * "Lisbon Cafe" "Conference travel meal"
+  Expenses:Travel:Dining          48.50 EUR
+  Assets:Cash:Travel
+
+2025-04-21 * "Fresh Market" "Groceries"
+  Expenses:Food:Groceries        298.80 USD
+  Liabilities:Card:MainCard
+
+2025-04-25 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-04-28 * "Savings Transfer" "Monthly automated savings"
+  Assets:Bank:Savings           1500.00 USD
+  Assets:Bank:Checking
+
+; --- May 2025 ---
+2025-05-02 * "Riverbend Properties" "May apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-05-09 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-05-14 * "Card Payment" "Pay down MainCard"
+  Liabilities:Card:MainCard      640.95 USD
+  Assets:Bank:Checking
+
+2025-05-19 * "Fresh Market" "Groceries"
+  Expenses:Food:Groceries        325.00 USD
+  Liabilities:Card:MainCard
+
+2025-05-23 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-05-26 * "Metro Grid" "Monthly electric bill"
+  Expenses:Utilities:Electric     96.40 USD
+  Assets:Bank:Checking
+
+; --- June 2025 ---
+2025-06-02 * "Riverbend Properties" "June apartment rent"
+  Expenses:Housing:Rent         1950.00 USD
+  Assets:Bank:Checking
+
+2025-06-06 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-06-15 * "Fresh Market" "Groceries"
+  Expenses:Food:Groceries        308.50 USD
+  Liabilities:Card:MainCard
+
+2025-06-20 * "Northwind Systems" "Biweekly salary"
+  Assets:Bank:Checking          3400.00 USD
+  Income:Salary
+
+2025-06-28 * "Savings Transfer" "Monthly automated savings"
+  Assets:Bank:Savings           1500.00 USD
+  Assets:Bank:Checking
+
+2025-07-01 balance Assets:Cash:Travel 551.50 EUR

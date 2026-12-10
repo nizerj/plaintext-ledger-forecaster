@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plaintext Ledger Forecaster</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Plaintext Ledger Forecaster</h1>
+      <p class="subtitle">Double-entry validation, trial balance, and 12-month cash-flow projection</p>
+    </div>
+    <div class="status-pill" id="validation-badge">Loading...</div>
+  </header>
+
+  <main class="layout">
+    <section class="panel editor-panel">
+      <div class="panel-header">
+        <h2>Ledger Source</h2>
+        <div class="controls">
+          <label for="currency-select">Forecast Currency</label>
+          <select id="currency-select"></select>
+          <button id="analyze-btn" class="primary">Validate &amp; Analyze</button>
+        </div>
+      </div>
+      <textarea id="ledger-editor" spellcheck="false"></textarea>
+      <div id="issues-box" class="issues-box"></div>
+    </section>
+
+    <section class="panel summary-panel">
+      <div class="cards" id="kpi-cards"></div>
+
+      <div class="subpanel">
+        <h3>12-Month Linear Cash-Flow Projection</h3>
+        <div id="projection-chart" class="chart-container"></div>
+        <div class="table-wrap">
+          <table id="projection-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th class="num">Income</th>
+                <th class="num">Expenses</th>
+                <th class="num">Net Flow</th>
+                <th class="num">Projected Net Worth</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="subpanel">
+          <h3>Trial Balance</h3>
+          <div class="table-wrap">
+            <table id="trial-balance-table">
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th>Currency</th>
+                  <th class="num">Balance</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="subpanel">
+          <div class="panel-header compact">
+            <h3>Transactions</h3>
+            <input id="txn-filter" type="search" placeholder="Filter payee or account...">
+          </div>
+          <div class="table-wrap">
+            <table id="txn-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Payee / Narration</th>
+                  <th>Postings</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
