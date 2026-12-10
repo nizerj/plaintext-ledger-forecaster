@@ -12,6 +12,7 @@ from .models import (
     Directive,
     LedgerDocument,
     Posting,
+    PriceDirective,
     Transaction,
     ValidationIssue,
     ValidationResult,
@@ -110,12 +111,13 @@ def resolve_transaction_postings(
 
 
 def _directive_sort_key(directive: Directive) -> tuple:
-    # Within the same date: open -> balance assertions -> transactions -> close
+    # Within the same date: open -> price -> balance assertions -> transactions -> close
     order = {
         AccountOpen: 0,
-        BalanceAssertion: 1,
-        Transaction: 2,
-        AccountClose: 3,
+        PriceDirective: 1,
+        BalanceAssertion: 2,
+        Transaction: 3,
+        AccountClose: 4,
     }[type(directive)]
     return (directive.date, order, directive.line_number)
 
@@ -162,6 +164,29 @@ def validate_ledger(doc: LedgerDocument) -> ValidationResult:
                     )
                 )
             closed_accounts[directive.account] = directive
+
+        elif isinstance(directive, PriceDirective):
+            if directive.amount <= 0:
+                result.issues.append(
+                    ValidationIssue(
+                        line_number=directive.line_number,
+                        severity="error",
+                        code="INVALID_PRICE",
+                        message=(
+                            f"Price directive for {directive.currency}/"
+                            f"{directive.quote_currency} must be positive."
+                        ),
+                    )
+                )
+            elif directive.currency == directive.quote_currency:
+                result.issues.append(
+                    ValidationIssue(
+                        line_number=directive.line_number,
+                        severity="warning",
+                        code="SELF_REFERENTIAL_PRICE",
+                        message=f"Price directive converts {directive.currency} to itself.",
+                    )
+                )
 
         elif isinstance(directive, BalanceAssertion):
             result.checked_assertions += 1

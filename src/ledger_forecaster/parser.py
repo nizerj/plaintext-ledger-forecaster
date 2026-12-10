@@ -14,6 +14,7 @@ from .models import (
     LedgerDocument,
     ParseError,
     Posting,
+    PriceDirective,
     Transaction,
 )
 
@@ -27,6 +28,9 @@ _POSTING_WITH_AMOUNT_RE = re.compile(
 _POSTING_ELIDED_RE = re.compile(r"^([A-Za-z][A-Za-z0-9:-]*)$")
 _BALANCE_RE = re.compile(
     r"^balance\s+([A-Za-z][A-Za-z0-9:-]*)\s+([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s+([A-Z][A-Z0-9._-]{0,11})$"
+)
+_PRICE_RE = re.compile(
+    r"^price\s+([A-Z][A-Z0-9._-]{0,11})\s+([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s+([A-Z][A-Z0-9._-]{0,11})$"
 )
 _OPEN_RE = re.compile(r"^open\s+([A-Za-z][A-Za-z0-9:-]*)(?:\s+([A-Z0-9,._-]+))?$")
 _CLOSE_RE = re.compile(r"^close\s+([A-Za-z][A-Za-z0-9:-]*)$")
@@ -194,6 +198,28 @@ def parse_ledger(text: str) -> LedgerDocument:
                             line_number=line_number,
                         )
                     )
+            idx += 1
+            continue
+
+        price_match = _PRICE_RE.match(body)
+        if price_match:
+            base_ccy, rate_str, quote_ccy = price_match.groups()
+            try:
+                rate = _parse_decimal(rate_str)
+            except InvalidOperation:
+                doc.errors.append(
+                    ParseError(line_number, f"Invalid price rate: {rate_str}", raw_line)
+                )
+            else:
+                doc.directives.append(
+                    PriceDirective(
+                        date=directive_date,
+                        currency=base_ccy,
+                        amount=rate,
+                        quote_currency=quote_ccy,
+                        line_number=line_number,
+                    )
+                )
             idx += 1
             continue
 

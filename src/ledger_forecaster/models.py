@@ -63,7 +63,18 @@ class BalanceAssertion:
     line_number: int
 
 
-Directive = Union[Transaction, AccountOpen, AccountClose, BalanceAssertion]
+@dataclass(frozen=True)
+class PriceDirective:
+    """Historical FX price directive converting currency into quote_currency."""
+
+    date: date
+    currency: str
+    amount: Decimal
+    quote_currency: str
+    line_number: int
+
+
+Directive = Union[Transaction, AccountOpen, AccountClose, BalanceAssertion, PriceDirective]
 
 
 @dataclass(frozen=True)
@@ -89,6 +100,10 @@ class LedgerDocument:
     @property
     def balance_assertions(self) -> list[BalanceAssertion]:
         return [d for d in self.directives if isinstance(d, BalanceAssertion)]
+
+    @property
+    def prices(self) -> list[PriceDirective]:
+        return [d for d in self.directives if isinstance(d, PriceDirective)]
 
 
 @dataclass(frozen=True)

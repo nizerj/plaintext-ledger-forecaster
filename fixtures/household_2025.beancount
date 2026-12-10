@@ -13,6 +13,10 @@
 2025-01-01 open Expenses:Transit USD
 2025-01-01 open Expenses:Travel:Dining EUR
 
+2025-01-01 price EUR 1.05 USD
+2025-04-15 price EUR 1.08 USD
+2025-06-01 price EUR 1.09 USD
+
 2025-01-01 * "Opening Balances" "Initial household balances"
   Assets:Bank:Checking          8500.00 USD
   Assets:Bank:Savings          22000.00 USD

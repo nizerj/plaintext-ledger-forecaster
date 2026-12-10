@@ -1,6 +1,16 @@
 """Plaintext double-entry ledger parser, validator, reporting, and forecasting."""
 
-from .forecaster import LinearProjectionMonth, project_cash_flow_linear
+from .forecaster import (
+    DEFAULT_SCENARIOS,
+    LinearProjectionMonth,
+    MultiScenarioForecastReport,
+    RecurringRule,
+    ScenarioConfig,
+    ScenarioForecast,
+    ScenarioProjectionMonth,
+    project_cash_flow_linear,
+    project_scenarios,
+)
 from .models import (
     AccountClose,
     AccountOpen,
@@ -9,29 +19,55 @@ from .models import (
     LedgerDocument,
     ParseError,
     Posting,
+    PriceDirective,
     Transaction,
     ValidationIssue,
     ValidationResult,
 )
 from .parser import parse_ledger
-from .reports import TrialBalanceReport, compute_trial_balance
+from .reports import (
+    MonthlyPnLEntry,
+    MonthlyPnLReport,
+    NetWorthSummary,
+    TrialBalanceReport,
+    compute_monthly_pnl,
+    compute_net_worth_summary,
+    compute_trial_balance,
+    convert_amount,
+    get_exchange_rate,
+)
 from .validator import validate_ledger
 
 __all__ = [
     "AccountClose",
     "AccountOpen",
     "BalanceAssertion",
+    "DEFAULT_SCENARIOS",
     "Directive",
     "LedgerDocument",
     "LinearProjectionMonth",
+    "MonthlyPnLEntry",
+    "MonthlyPnLReport",
+    "MultiScenarioForecastReport",
+    "NetWorthSummary",
     "ParseError",
     "Posting",
+    "PriceDirective",
+    "RecurringRule",
+    "ScenarioConfig",
+    "ScenarioForecast",
+    "ScenarioProjectionMonth",
     "Transaction",
     "TrialBalanceReport",
     "ValidationIssue",
     "ValidationResult",
+    "compute_monthly_pnl",
+    "compute_net_worth_summary",
     "compute_trial_balance",
+    "convert_amount",
+    "get_exchange_rate",
     "parse_ledger",
     "project_cash_flow_linear",
+    "project_scenarios",
     "validate_ledger",
 ]
