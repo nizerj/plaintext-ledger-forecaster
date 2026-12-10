@@ -12,6 +12,14 @@ from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import parse_qs, urlparse
 
+from .exports import (
+    export_balance_sheet_csv,
+    export_balance_sheet_json,
+    export_forecast_csv,
+    export_forecast_json,
+    export_pnl_csv,
+    export_pnl_json,
+)
 from .forecaster import (
     MultiScenarioForecastReport,
     RecurringRule,
@@ -21,8 +29,10 @@ from .forecaster import (
 from .models import LedgerDocument
 from .parser import parse_ledger
 from .reports import (
+    BudgetVsActualReport,
     MonthlyPnLReport,
     NetWorthSummary,
+    compute_budget_vs_actual,
     compute_monthly_pnl,
     compute_net_worth_summary,
     compute_trial_balance,
@@ -30,7 +40,15 @@ from .reports import (
 from .validator import resolve_transaction_postings, validate_ledger
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEFAULT_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "household_2025.beancount"
+DEFAULT_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "household_18m.beancount"
+
+_EXPORT_REPORT_ALIASES = {
+    "pnl": "pnl",
+    "balance_sheet": "balance_sheet",
+    "balance-sheet": "balance_sheet",
+    "balancesheet": "balance_sheet",
+    "forecast": "forecast",
+}
 
 
 def _serialize(obj: Any) -> Any:
@@ -46,7 +64,7 @@ def _serialize(obj: Any) -> Any:
 
 
 def _parse_int_param(raw: Any, default: int, name: str) -> int:
-    if raw is None:
+    if raw is None or raw == "":
         return default
     try:
         return int(raw)
@@ -55,12 +73,28 @@ def _parse_int_param(raw: Any, default: int, name: str) -> int:
 
 
 def _parse_decimal_param(raw: Any, default: Decimal, name: str) -> Decimal:
-    if raw is None:
+    if raw is None or raw == "":
         return default
     try:
         return Decimal(str(raw))
     except (InvalidOperation, ValueError) as exc:
         raise ValueError(f"Invalid decimal for '{name}': {raw}") from exc
+
+
+def _parse_budgets_param(raw_budgets: Any) -> dict[str, Decimal] | None:
+    if raw_budgets is None:
+        return None
+    if not isinstance(raw_budgets, dict):
+        raise ValueError("'budgets' must be an object mapping account names to amounts")
+    parsed: dict[str, Decimal] = {}
+    for acct, val in raw_budgets.items():
+        if val is None or val == "":
+            continue
+        try:
+            parsed[str(acct)] = Decimal(str(val))
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"Invalid budget amount for '{acct}': {val}") from exc
+    return parsed
 
 
 def _parse_recurring_rules(raw_rules: Any) -> list[RecurringRule]:
@@ -76,38 +110,54 @@ def _parse_recurring_rules(raw_rules: Any) -> list[RecurringRule]:
             continue
         if not isinstance(item, dict):
             raise ValueError(f"Recurring rule at index {idx} must be an object")
-        if "amount" not in item or "kind" not in item:
-            raise ValueError(f"Recurring rule at index {idx} requires 'amount' and 'kind'")
+        if "amount" not in item:
+            raise ValueError(f"Recurring rule at index {idx} requires 'amount'")
+
+        account = str(item.get("account", "") or "").strip()
+        raw_kind = item.get("kind")
+        if raw_kind is None or str(raw_kind).strip() == "":
+            if account:
+                root = account.split(":", 1)[0]
+                kind = "income" if root == "Income" else "expense"
+            else:
+                raise ValueError(f"Recurring rule at index {idx} requires 'kind' or 'account'")
+        else:
+            kind = str(raw_kind).strip().lower()
 
         try:
             amount = Decimal(str(item["amount"]))
         except (InvalidOperation, ValueError) as exc:
             raise ValueError(f"Invalid amount in recurring rule {idx}: {item['amount']}") from exc
 
-        start_month = _parse_int_param(item.get("start_month"), 1, f"recurring_rules[{idx}].start_month")
-        end_raw = item.get("end_month")
+        start_raw = item.get("start_month", item.get("start"))
+        start_month = _parse_int_param(start_raw, 1, f"recurring_rules[{idx}].start_month")
+        end_raw = item.get("end_month", item.get("end"))
         end_month = (
             _parse_int_param(end_raw, 0, f"recurring_rules[{idx}].end_month")
-            if end_raw is not None
+            if end_raw is not None and end_raw != ""
             else None
         )
         agr_raw = item.get("annual_growth_rate")
         annual_growth_rate = (
             _parse_decimal_param(agr_raw, Decimal("0"), f"recurring_rules[{idx}].annual_growth_rate")
-            if agr_raw is not None
+            if agr_raw is not None and agr_raw != ""
             else None
         )
         ccy_raw = item.get("currency")
+        frequency = str(item.get("frequency", "monthly") or "monthly").strip().lower()
+        default_name = account or f"Rule {idx + 1}"
         rules.append(
             RecurringRule(
-                name=str(item.get("name", f"Rule {idx + 1}")),
+                name=str(item.get("name") or default_name),
                 amount=amount,
-                kind=str(item["kind"]),
+                kind=kind,
                 start_month=start_month,
                 end_month=end_month,
                 inflation_adjusted=bool(item.get("inflation_adjusted", True)),
                 annual_growth_rate=annual_growth_rate,
-                currency=str(ccy_raw) if ccy_raw is not None else None,
+                currency=str(ccy_raw) if ccy_raw is not None and ccy_raw != "" else None,
+                account=account,
+                frequency=frequency,
             )
         )
     return rules
@@ -161,6 +211,41 @@ def _serialize_monthly_pnl(pnl_report: MonthlyPnLReport) -> dict[str, Any]:
                 "unconverted_currencies": list(m.unconverted_currencies),
             }
             for m in pnl_report.months
+        ],
+    }
+
+
+def _serialize_budget_vs_actual(report: BudgetVsActualReport) -> dict[str, Any]:
+    return {
+        "base_currency": report.base_currency,
+        "budgets": {acct: str(val) for acct, val in report.budgets.items()},
+        "total_budget": str(report.total_budget),
+        "total_actual": str(report.total_actual),
+        "total_variance": str(report.total_variance),
+        "over_budget_months": report.over_budget_months,
+        "under_budget_months": report.under_budget_months,
+        "missing_fx_currencies": list(report.missing_fx_currencies),
+        "months": [
+            {
+                "month": row.month,
+                "total_budget": str(row.total_budget),
+                "total_actual": str(row.total_actual),
+                "total_variance": str(row.total_variance),
+                "variance_pct": str(row.variance_pct),
+                "status": row.status,
+                "categories": [
+                    {
+                        "account": cat.account,
+                        "budget": str(cat.budget),
+                        "actual": str(cat.actual),
+                        "variance": str(cat.variance),
+                        "variance_pct": str(cat.variance_pct),
+                        "status": cat.status,
+                    }
+                    for cat in row.categories
+                ],
+            }
+            for row in report.months
         ],
     }
 
@@ -222,6 +307,58 @@ def _serialize_scenario_forecast(forecast: MultiScenarioForecastReport) -> dict[
     }
 
 
+def _generate_export_payload(
+    text: str,
+    report_name: str,
+    fmt: str,
+    currency: str = "USD",
+    years: int = 5,
+    annual_inflation_rate: Decimal = Decimal("0.025"),
+    recurring_rules: Sequence[RecurringRule] = (),
+) -> tuple[str, str, str]:
+    """Return (content_type, filename, body_text) for the requested export."""
+    canonical_report = _EXPORT_REPORT_ALIASES.get(report_name.strip().lower())
+    if canonical_report is None:
+        raise ValueError(f"Unsupported export report '{report_name}'. Use pnl, balance-sheet, or forecast.")
+    canonical_fmt = fmt.strip().lower()
+    if canonical_fmt not in ("csv", "json"):
+        raise ValueError(f"Unsupported export format '{fmt}'. Use csv or json.")
+
+    doc = parse_ledger(text)
+    tb = compute_trial_balance(doc)
+    target_ccy = _resolve_target_currency(doc, tb.currencies, currency)
+
+    if canonical_report == "pnl":
+        pnl_report = compute_monthly_pnl(doc, base_currency=target_ccy)
+        body = export_pnl_csv(pnl_report) if canonical_fmt == "csv" else export_pnl_json(pnl_report)
+        file_stem = "ledger-pnl"
+    elif canonical_report == "balance_sheet":
+        nw_summary = compute_net_worth_summary(doc, base_currency=target_ccy)
+        body = (
+            export_balance_sheet_csv(tb, nw_summary)
+            if canonical_fmt == "csv"
+            else export_balance_sheet_json(tb, nw_summary)
+        )
+        file_stem = "ledger-balance-sheet"
+    else:
+        forecast = project_scenarios(
+            doc,
+            base_currency=target_ccy,
+            years=years,
+            annual_inflation_rate=annual_inflation_rate,
+            recurring_rules=recurring_rules,
+        )
+        body = (
+            export_forecast_csv(forecast)
+            if canonical_fmt == "csv"
+            else export_forecast_json(forecast)
+        )
+        file_stem = "ledger-forecast"
+
+    content_type = "text/csv; charset=utf-8" if canonical_fmt == "csv" else "application/json; charset=utf-8"
+    return content_type, f"{file_stem}.{canonical_fmt}", body
+
+
 def analyze_ledger_text(
     text: str,
     projection_currency: str = "USD",
@@ -229,6 +366,7 @@ def analyze_ledger_text(
     years: int = 5,
     annual_inflation_rate: Decimal | float | str = Decimal("0.025"),
     recurring_rules: Sequence[RecurringRule | dict[str, Any]] = (),
+    budgets: dict[str, Decimal | float | str] | None = None,
 ) -> dict[str, Any]:
     """Parse, validate, summarize, and forecast a plain-text ledger."""
     doc = parse_ledger(text)
@@ -239,8 +377,10 @@ def analyze_ledger_text(
 
     inflation = _parse_decimal_param(annual_inflation_rate, Decimal("0.025"), "annual_inflation_rate")
     parsed_rules = _parse_recurring_rules(list(recurring_rules))
+    parsed_budgets = _parse_budgets_param(budgets)
     nw_summary = compute_net_worth_summary(doc, base_currency=target_ccy)
     pnl_report = compute_monthly_pnl(doc, base_currency=target_ccy)
+    budget_report = compute_budget_vs_actual(doc, base_currency=target_ccy, budgets=parsed_budgets)
     scenario_forecast = project_scenarios(
         doc,
         base_currency=target_ccy,
@@ -306,6 +446,7 @@ def analyze_ledger_text(
             "prices": prices_payload,
             "fx_net_worth": _serialize_fx_net_worth(nw_summary),
             "monthly_pnl": _serialize_monthly_pnl(pnl_report),
+            "budget_vs_actual": _serialize_budget_vs_actual(budget_report),
             "transactions": txns_payload,
             "projection_currency": target_ccy,
             "projection": [
@@ -342,6 +483,15 @@ def create_handler(state: LedgerAppState):
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_export(self, content_type: str, filename: str, text: str) -> None:
+            body = text.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -423,6 +573,15 @@ def create_handler(state: LedgerAppState):
                 )
                 return
 
+            if path == "/api/budget":
+                ccy = query.get("currency", ["USD"])[0]
+                doc = parse_ledger(state.ledger_text)
+                tb = compute_trial_balance(doc)
+                target_ccy = _resolve_target_currency(doc, tb.currencies, ccy)
+                budget_report = compute_budget_vs_actual(doc, base_currency=target_ccy)
+                self._send_json(HTTPStatus.OK, _serialize_budget_vs_actual(budget_report))
+                return
+
             if path == "/api/forecast":
                 try:
                     ccy = query.get("currency", ["USD"])[0]
@@ -445,16 +604,94 @@ def create_handler(state: LedgerAppState):
                 self._send_json(HTTPStatus.OK, _serialize_scenario_forecast(forecast))
                 return
 
+            if path == "/api/export" or path.startswith("/api/export/"):
+                try:
+                    if path == "/api/export":
+                        report_name = query.get("report", ["pnl"])[0]
+                        fmt = query.get("format", ["csv"])[0]
+                    else:
+                        suffix = path[len("/api/export/") :]
+                        if "." not in suffix:
+                            raise ValueError("Export path must be /api/export/<report>.<csv|json>")
+                        report_name, fmt = suffix.rsplit(".", 1)
+                    ccy = query.get("currency", ["USD"])[0]
+                    years = _parse_int_param(query.get("years", [None])[0], 5, "years")
+                    inflation = _parse_decimal_param(
+                        query.get("inflation", [None])[0], Decimal("0.025"), "inflation"
+                    )
+                    content_type, filename, body = _generate_export_payload(
+                        state.ledger_text,
+                        report_name=report_name,
+                        fmt=fmt,
+                        currency=ccy,
+                        years=years,
+                        annual_inflation_rate=inflation,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_export(content_type, filename, body)
+                return
+
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
-            if parsed.path not in ("/api/analyze", "/api/forecast"):
+            if parsed.path not in ("/api/analyze", "/api/forecast", "/api/budget", "/api/export"):
                 self.send_error(HTTPStatus.NOT_FOUND, "Not found")
                 return
 
             payload = self._read_json_body()
             if payload is None:
+                return
+
+            if parsed.path == "/api/export":
+                text = payload.get("source", state.ledger_text)
+                if not isinstance(text, str):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "'source' must be a string"})
+                    return
+                try:
+                    report_name = str(payload.get("report", "pnl"))
+                    fmt = str(payload.get("format", "csv"))
+                    ccy = str(payload.get("currency", "USD"))
+                    years = _parse_int_param(payload.get("years"), 5, "years")
+                    inflation = _parse_decimal_param(
+                        payload.get("inflation"), Decimal("0.025"), "inflation"
+                    )
+                    rules = _parse_recurring_rules(payload.get("recurring_rules"))
+                    content_type, filename, body = _generate_export_payload(
+                        text,
+                        report_name=report_name,
+                        fmt=fmt,
+                        currency=ccy,
+                        years=years,
+                        annual_inflation_rate=inflation,
+                        recurring_rules=rules,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_export(content_type, filename, body)
+                return
+
+            if parsed.path == "/api/budget":
+                text = payload.get("source", state.ledger_text)
+                if not isinstance(text, str):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "'source' must be a string"})
+                    return
+                try:
+                    ccy = str(payload.get("currency", "USD"))
+                    budgets = _parse_budgets_param(payload.get("budgets"))
+                    doc = parse_ledger(text)
+                    tb = compute_trial_balance(doc)
+                    target_ccy = _resolve_target_currency(doc, tb.currencies, ccy)
+                    budget_report = compute_budget_vs_actual(
+                        doc, base_currency=target_ccy, budgets=budgets
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, _serialize_budget_vs_actual(budget_report))
                 return
 
             if parsed.path == "/api/forecast":
@@ -498,6 +735,7 @@ def create_handler(state: LedgerAppState):
                     payload.get("inflation"), Decimal("0.025"), "inflation"
                 )
                 rules = _parse_recurring_rules(payload.get("recurring_rules"))
+                budgets = _parse_budgets_param(payload.get("budgets"))
                 analysis = analyze_ledger_text(
                     text,
                     projection_currency=ccy,
@@ -505,6 +743,7 @@ def create_handler(state: LedgerAppState):
                     years=years,
                     annual_inflation_rate=inflation,
                     recurring_rules=rules,
+                    budgets=budgets,
                 )
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})

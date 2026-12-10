@@ -1,4 +1,4 @@
-"""Trial balance, FX conversion, monthly P&L, and net-worth reporting."""
+"""Trial balance, FX conversion, monthly P&L, budget vs actual, and net-worth reporting."""
 
 from __future__ import annotations
 
@@ -14,6 +14,15 @@ from .validator import resolve_transaction_postings
 
 def _quantize_money(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _round_default_budget(value: Decimal) -> Decimal:
+    if value <= Decimal("0"):
+        return Decimal("0.00")
+    if value >= Decimal("10"):
+        step = Decimal("5")
+        return _quantize_money((value / step).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * step)
+    return _quantize_money(value)
 
 
 @dataclass
@@ -66,6 +75,46 @@ class NetWorthSummary:
     net_worth_by_currency: dict[str, Decimal] = field(default_factory=dict)
     account_balances_base: dict[str, Decimal] = field(default_factory=dict)
     fx_rates: dict[str, Decimal] = field(default_factory=dict)
+    missing_fx_currencies: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BudgetCategoryEntry:
+    """Single expense category budget vs actual comparison for one month."""
+
+    account: str
+    budget: Decimal
+    actual: Decimal
+    variance: Decimal
+    variance_pct: Decimal
+    status: str  # "over" | "under" | "on_track"
+
+
+@dataclass(frozen=True)
+class MonthlyBudgetRow:
+    """Monthly budget vs actual rollup across expense categories."""
+
+    month: str
+    total_budget: Decimal
+    total_actual: Decimal
+    total_variance: Decimal
+    variance_pct: Decimal
+    status: str  # "over" | "under" | "on_track"
+    categories: tuple[BudgetCategoryEntry, ...] = ()
+
+
+@dataclass
+class BudgetVsActualReport:
+    """Monthly budget vs actual report converted into base currency."""
+
+    base_currency: str
+    budgets: dict[str, Decimal] = field(default_factory=dict)
+    months: list[MonthlyBudgetRow] = field(default_factory=list)
+    total_budget: Decimal = Decimal("0.00")
+    total_actual: Decimal = Decimal("0.00")
+    total_variance: Decimal = Decimal("0.00")
+    over_budget_months: int = 0
+    under_budget_months: int = 0
     missing_fx_currencies: list[str] = field(default_factory=list)
 
 
@@ -209,10 +258,6 @@ def compute_trial_balance(doc: LedgerDocument) -> TrialBalanceReport:
     net_worth: dict[str, Decimal] = {}
     net_income: dict[str, Decimal] = {}
 
-    # In double-entry sign convention:
-    # Assets & Expenses are normally positive (debit), Liabilities/Equity/Income are negative (credit).
-    # Net Worth = Assets + Liabilities (since Liabilities are negative).
-    # Net Income = -(Income + Expenses) = (-Income) - Expenses.
     for ccy in sorted_currencies:
         assets = root_totals["Assets"][ccy]
         liabilities = root_totals["Liabilities"][ccy]
@@ -403,4 +448,153 @@ def compute_net_worth_summary(
         account_balances_base=account_balances_base,
         fx_rates=fx_rates,
         missing_fx_currencies=sorted(missing),
+    )
+
+
+def _variance_status(variance: Decimal) -> str:
+    if variance > Decimal("0.00"):
+        return "over"
+    if variance < Decimal("0.00"):
+        return "under"
+    return "on_track"
+
+
+def compute_budget_vs_actual(
+    doc: LedgerDocument,
+    base_currency: str = "USD",
+    budgets: dict[str, Decimal] | None = None,
+) -> BudgetVsActualReport:
+    """Compute monthly expense budget vs actual table converted to base_currency."""
+    monthly_cat_ccy: dict[tuple[int, int], dict[str, dict[str, Decimal]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(Decimal))
+    )
+    all_months: set[tuple[int, int]] = set()
+    expense_accounts: set[str] = set()
+
+    for txn in sorted(doc.transactions, key=lambda t: (t.date, t.line_number)):
+        resolved, issues = resolve_transaction_postings(txn)
+        if any(i.severity == "error" for i in issues):
+            continue
+        ym = (txn.date.year, txn.date.month)
+        for posting in resolved:
+            if posting.amount is None or posting.currency is None:
+                continue
+            root = posting.account.split(":", 1)[0]
+            if root == "Expenses":
+                all_months.add(ym)
+                expense_accounts.add(posting.account)
+                monthly_cat_ccy[ym][posting.account][posting.currency] += posting.amount
+
+    if budgets:
+        for acct in budgets:
+            expense_accounts.add(acct)
+
+    sorted_months = sorted(all_months)
+    sorted_accounts = sorted(expense_accounts)
+    missing_fx: set[str] = set()
+
+    # Convert each month's per-account expenses to base_currency
+    monthly_actuals: dict[tuple[int, int], dict[str, Decimal]] = {}
+    account_totals: dict[str, Decimal] = defaultdict(Decimal)
+
+    for year, month in sorted_months:
+        month_end = date(year, month, calendar.monthrange(year, month)[1])
+        cat_base: dict[str, Decimal] = {}
+        for acct in sorted_accounts:
+            raw_sum = Decimal("0")
+            for ccy, amt in monthly_cat_ccy[(year, month)].get(acct, {}).items():
+                rate = get_exchange_rate(doc, ccy, base_currency, as_of=month_end, allow_fallback=True)
+                if rate is None:
+                    missing_fx.add(ccy)
+                else:
+                    raw_sum += amt * rate
+            q_val = _quantize_money(raw_sum)
+            cat_base[acct] = q_val
+            account_totals[acct] += q_val
+        monthly_actuals[(year, month)] = cat_base
+
+    # Derive sensible rounded default monthly budgets from history, then apply overrides
+    num_months = Decimal(len(sorted_months)) if sorted_months else Decimal("1")
+    effective_budgets: dict[str, Decimal] = {}
+    for acct in sorted_accounts:
+        if budgets is not None and acct in budgets:
+            val = budgets[acct]
+            if val < Decimal("0"):
+                raise ValueError(f"Budget for '{acct}' must be non-negative")
+            effective_budgets[acct] = _quantize_money(val)
+        else:
+            avg = account_totals[acct] / num_months
+            effective_budgets[acct] = _round_default_budget(avg)
+
+    rows: list[MonthlyBudgetRow] = []
+    grand_budget = Decimal("0.00")
+    grand_actual = Decimal("0.00")
+    over_count = 0
+    under_count = 0
+
+    for year, month in sorted_months:
+        cat_entries: list[BudgetCategoryEntry] = []
+        month_budget = Decimal("0.00")
+        month_actual = Decimal("0.00")
+
+        for acct in sorted_accounts:
+            b_amt = effective_budgets[acct]
+            a_amt = monthly_actuals[(year, month)][acct]
+            var = _quantize_money(a_amt - b_amt)
+            var_pct = (
+                _quantize_money((var / b_amt) * Decimal("100"))
+                if b_amt > Decimal("0")
+                else (Decimal("100.00") if a_amt > Decimal("0") else Decimal("0.00"))
+            )
+            cat_entries.append(
+                BudgetCategoryEntry(
+                    account=acct,
+                    budget=b_amt,
+                    actual=a_amt,
+                    variance=var,
+                    variance_pct=var_pct,
+                    status=_variance_status(var),
+                )
+            )
+            month_budget += b_amt
+            month_actual += a_amt
+
+        m_budget_q = _quantize_money(month_budget)
+        m_actual_q = _quantize_money(month_actual)
+        m_var = _quantize_money(m_actual_q - m_budget_q)
+        m_var_pct = (
+            _quantize_money((m_var / m_budget_q) * Decimal("100"))
+            if m_budget_q > Decimal("0")
+            else Decimal("0.00")
+        )
+        m_status = _variance_status(m_var)
+        if m_status == "over":
+            over_count += 1
+        elif m_status == "under":
+            under_count += 1
+
+        grand_budget += m_budget_q
+        grand_actual += m_actual_q
+        rows.append(
+            MonthlyBudgetRow(
+                month=f"{year:04d}-{month:02d}",
+                total_budget=m_budget_q,
+                total_actual=m_actual_q,
+                total_variance=m_var,
+                variance_pct=m_var_pct,
+                status=m_status,
+                categories=tuple(cat_entries),
+            )
+        )
+
+    return BudgetVsActualReport(
+        base_currency=base_currency,
+        budgets=effective_budgets,
+        months=rows,
+        total_budget=_quantize_money(grand_budget),
+        total_actual=_quantize_money(grand_actual),
+        total_variance=_quantize_money(grand_actual - grand_budget),
+        over_budget_months=over_count,
+        under_budget_months=under_count,
+        missing_fx_currencies=sorted(missing_fx),
     )

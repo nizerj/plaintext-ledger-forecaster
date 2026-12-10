@@ -17,6 +17,8 @@ from .reports import (
 )
 from .validator import resolve_transaction_postings
 
+VALID_FREQUENCIES = ("monthly", "quarterly", "annual", "yearly", "biweekly", "weekly", "once")
+
 
 @dataclass(frozen=True)
 class LinearProjectionMonth:
@@ -32,7 +34,7 @@ class LinearProjectionMonth:
 
 @dataclass(frozen=True)
 class RecurringRule:
-    """Recurring monthly income or expense cash-flow rule."""
+    """Recurring income or expense cash-flow rule."""
 
     name: str
     amount: Decimal
@@ -42,6 +44,8 @@ class RecurringRule:
     inflation_adjusted: bool = True
     annual_growth_rate: Decimal | None = None
     currency: str | None = None
+    account: str = ""
+    frequency: str = "monthly"
 
 
 @dataclass(frozen=True)
@@ -150,6 +154,35 @@ def _validate_rule(rule: RecurringRule) -> None:
         raise ValueError(f"RecurringRule '{rule.name}' end_month must be >= start_month")
     if rule.annual_growth_rate is not None and rule.annual_growth_rate <= Decimal("-1"):
         raise ValueError(f"RecurringRule '{rule.name}' annual_growth_rate must be > -1")
+    freq = (rule.frequency or "monthly").lower()
+    if freq not in VALID_FREQUENCIES:
+        raise ValueError(
+            f"RecurringRule '{rule.name}' frequency must be one of {', '.join(VALID_FREQUENCIES)}, got '{rule.frequency}'"
+        )
+
+
+def _rule_step_multiplier(rule: RecurringRule, step: int) -> Decimal:
+    """Return the multiplier for a rule at 1-indexed forecast month `step`."""
+    if step < rule.start_month:
+        return Decimal("0")
+    if rule.end_month is not None and step > rule.end_month:
+        return Decimal("0")
+
+    freq = (rule.frequency or "monthly").lower()
+    offset = step - rule.start_month
+    if freq == "monthly":
+        return Decimal("1")
+    if freq == "quarterly":
+        return Decimal("1") if offset % 3 == 0 else Decimal("0")
+    if freq in ("annual", "yearly"):
+        return Decimal("1") if offset % 12 == 0 else Decimal("0")
+    if freq == "once":
+        return Decimal("1") if offset == 0 else Decimal("0")
+    if freq == "biweekly":
+        return Decimal("26") / Decimal("12")
+    if freq == "weekly":
+        return Decimal("52") / Decimal("12")
+    return Decimal("0")
 
 
 def project_cash_flow_linear(
@@ -179,7 +212,6 @@ def project_cash_flow_linear(
                 latest_date = txn.date
             root = posting.account.split(":", 1)[0]
             if root == "Income":
-                # Income postings are credit-negative; invert to positive cash inflow
                 monthly_income[ym] += -posting.amount
             elif root == "Expenses":
                 monthly_expenses[ym] += posting.amount
@@ -304,9 +336,8 @@ def project_scenarios(
             raw_rule_inc = Decimal("0")
             raw_rule_exp = Decimal("0")
             for rule, rule_base_amt in resolved_rules:
-                if step < rule.start_month:
-                    continue
-                if rule.end_month is not None and step > rule.end_month:
+                step_mult = _rule_step_multiplier(rule, step)
+                if step_mult == Decimal("0"):
                     continue
 
                 if rule.annual_growth_rate is not None:
@@ -316,7 +347,7 @@ def project_scenarios(
                 else:
                     rule_factor = Decimal("1")
 
-                adjusted_amt = rule_base_amt * rule_factor
+                adjusted_amt = rule_base_amt * step_mult * rule_factor
                 if rule.kind == "income":
                     raw_rule_inc += adjusted_amt
                 else:

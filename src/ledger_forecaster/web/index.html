@@ -8,72 +8,271 @@
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>Plaintext Ledger Forecaster</h1>
-      <p class="subtitle">Double-entry validation, trial balance, and 12-month cash-flow projection</p>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/>
+          <path d="M7 15l4-4 4 3 5-6"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Plaintext Ledger Forecaster</h1>
+        <p class="subtitle">Multi-currency double-entry validation, monthly P&amp;L, budget tracking &amp; 3-scenario wealth forecast</p>
+      </div>
     </div>
-    <div class="status-pill" id="validation-badge">Loading...</div>
+    <div class="topbar-controls">
+      <label class="control-group" for="currency-select">
+        <span>Base CCY</span>
+        <select id="currency-select" aria-label="Base Currency"></select>
+      </label>
+      <div class="status-pill" id="validation-badge">Loading...</div>
+      <button id="analyze-btn" class="btn primary" type="button">Save &amp; Analyze</button>
+    </div>
   </header>
 
-  <main class="layout">
-    <section class="panel editor-panel">
-      <div class="panel-header">
-        <h2>Ledger Source</h2>
-        <div class="controls">
-          <label for="currency-select">Forecast Currency</label>
-          <select id="currency-select"></select>
-          <button id="analyze-btn" class="primary">Validate &amp; Analyze</button>
+  <main class="dashboard">
+    <section class="kpi-grid" id="kpi-cards" aria-label="Key Financial Metrics"></section>
+
+    <section class="analytics-grid">
+      <article class="panel forecast-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Net Worth &amp; 3-Scenario Forecast</h2>
+            <p class="panel-subtitle" id="forecast-subtitle">Conservative, Base &amp; Growth compounding trajectories</p>
+          </div>
+          <div class="forecast-controls">
+            <label class="slider-control" for="horizon-slider">
+              <span class="slider-meta">Horizon <strong id="horizon-value">5 yrs</strong></span>
+              <input id="horizon-slider" type="range" min="1" max="10" step="1" value="5">
+            </label>
+            <label class="slider-control" for="inflation-slider">
+              <span class="slider-meta">Inflation <strong id="inflation-value">2.5%</strong></span>
+              <input id="inflation-slider" type="range" min="0" max="10" step="0.1" value="2.5">
+            </label>
+            <div class="segmented" id="value-mode-toggle" role="group" aria-label="Net worth valuation mode">
+              <button type="button" class="seg-btn active" data-mode="nominal">Nominal</button>
+              <button type="button" class="seg-btn" data-mode="real">Real</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <textarea id="ledger-editor" spellcheck="false"></textarea>
-      <div id="issues-box" class="issues-box"></div>
-    </section>
 
-    <section class="panel summary-panel">
-      <div class="cards" id="kpi-cards"></div>
+        <div class="scenario-strip" id="scenario-strip"></div>
 
-      <div class="subpanel">
-        <h3>12-Month Linear Cash-Flow Projection</h3>
-        <div id="projection-chart" class="chart-container"></div>
-        <div class="table-wrap">
+        <div class="chart-stage" id="scenario-chart-wrap">
+          <div id="scenario-chart" class="svg-chart"></div>
+          <div id="scenario-tooltip" class="chart-tooltip hidden" role="status"></div>
+        </div>
+
+        <div class="chart-footer">
+          <div class="chart-legend">
+            <span class="legend-item"><i class="swatch swatch-fan"></i>Conservative–Growth Fan</span>
+            <span class="legend-item"><i class="swatch swatch-cons"></i>Conservative</span>
+            <span class="legend-item"><i class="swatch swatch-base"></i>Base</span>
+            <span class="legend-item"><i class="swatch swatch-grow"></i>Growth</span>
+          </div>
+          <div class="footer-actions">
+            <div class="export-group" role="group" aria-label="Export Forecast">
+              <button class="btn ghost sm export-btn" type="button" data-export-report="forecast" data-export-format="csv">CSV</button>
+              <button class="btn ghost sm export-btn" type="button" data-export-report="forecast" data-export-format="json">JSON</button>
+            </div>
+            <button id="toggle-forecast-table" class="btn ghost sm" type="button">Show Yearly Breakdown</button>
+          </div>
+        </div>
+
+        <div id="forecast-table-wrap" class="table-wrap collapsed">
           <table id="projection-table">
             <thead>
               <tr>
-                <th>Month</th>
-                <th class="num">Income</th>
-                <th class="num">Expenses</th>
-                <th class="num">Net Flow</th>
-                <th class="num">Projected Net Worth</th>
+                <th>Year</th>
+                <th>End Month</th>
+                <th class="num">Conservative</th>
+                <th class="num">Base</th>
+                <th class="num">Growth</th>
               </tr>
             </thead>
             <tbody></tbody>
           </table>
         </div>
-      </div>
+      </article>
 
-      <div class="split-grid">
-        <div class="subpanel">
-          <h3>Trial Balance</h3>
-          <div class="table-wrap">
-            <table id="trial-balance-table">
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  <th>Currency</th>
-                  <th class="num">Balance</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
+      <article class="panel pnl-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Monthly P&amp;L</h2>
+            <p class="panel-subtitle" id="pnl-period-summary">Historical income, expenses &amp; surplus</p>
+          </div>
+          <div class="panel-actions-row">
+            <div class="chart-legend compact">
+              <span class="legend-item"><i class="swatch swatch-grow"></i>Income</span>
+              <span class="legend-item"><i class="swatch swatch-exp"></i>Expenses</span>
+              <span class="legend-item"><i class="swatch swatch-base"></i>Surplus</span>
+            </div>
+            <div class="export-group" role="group" aria-label="Export P&L">
+              <button class="btn ghost sm export-btn" type="button" data-export-report="pnl" data-export-format="csv">CSV</button>
+              <button class="btn ghost sm export-btn" type="button" data-export-report="pnl" data-export-format="json">JSON</button>
+            </div>
           </div>
         </div>
 
-        <div class="subpanel">
-          <div class="panel-header compact">
-            <h3>Transactions</h3>
-            <input id="txn-filter" type="search" placeholder="Filter payee or account...">
+        <div class="pnl-totals" id="pnl-totals"></div>
+
+        <div class="chart-stage" id="pnl-chart-wrap">
+          <div id="pnl-chart" class="svg-chart"></div>
+          <div id="pnl-tooltip" class="chart-tooltip hidden" role="status"></div>
+        </div>
+
+        <div class="table-wrap compact-table">
+          <table id="pnl-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th class="num">Income</th>
+                <th class="num">Expenses</th>
+                <th class="num">Surplus</th>
+                <th class="num">Rate</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="planning-grid">
+      <article class="panel rules-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Recurring Forecast Rules</h2>
+            <p class="panel-subtitle">Scheduled cash-flow adjustments fed into POST /api/forecast</p>
           </div>
-          <div class="table-wrap">
+          <span id="rules-count" class="pill-muted">0 active</span>
+        </div>
+
+        <form id="rule-form" class="rule-form" autocomplete="off">
+          <label class="field">
+            <span>Account</span>
+            <input id="rule-account" type="text" list="account-suggestions" placeholder="Expenses:Housing:Rent" required>
+            <datalist id="account-suggestions"></datalist>
+          </label>
+          <label class="field">
+            <span>Kind</span>
+            <select id="rule-kind">
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Amount</span>
+            <input id="rule-amount" type="number" min="0" step="0.01" placeholder="500.00" required>
+          </label>
+          <label class="field">
+            <span>Frequency</span>
+            <select id="rule-frequency">
+              <option value="monthly">Monthly</option>
+              <option value="quarterly">Quarterly</option>
+              <option value="annual">Annual</option>
+              <option value="biweekly">Biweekly</option>
+              <option value="weekly">Weekly</option>
+              <option value="once">One-time</option>
+            </select>
+          </label>
+          <label class="field field-sm">
+            <span>Start Mo</span>
+            <input id="rule-start" type="number" min="1" max="120" value="1" required>
+          </label>
+          <label class="field field-sm">
+            <span>End Mo</span>
+            <input id="rule-end" type="number" min="1" max="120" placeholder="All">
+          </label>
+          <div class="rule-form-actions">
+            <label class="check-label">
+              <input id="rule-inflation" type="checkbox" checked>
+              <span>Inflation-adj</span>
+            </label>
+            <button id="add-rule-btn" class="btn primary sm" type="submit">Add Rule</button>
+          </div>
+        </form>
+
+        <div class="table-wrap compact-table">
+          <table id="rules-table">
+            <thead>
+              <tr>
+                <th>Account / Name</th>
+                <th>Freq</th>
+                <th class="num">Amount</th>
+                <th>Window</th>
+                <th class="num">Action</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel budget-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Budget vs. Actual</h2>
+            <p class="panel-subtitle" id="budget-subtitle">Monthly expense variance with over/under highlights</p>
+          </div>
+          <div class="panel-actions-row">
+            <label class="control-group" for="budget-month-select">
+              <span>View</span>
+              <select id="budget-month-select" aria-label="Budget Month View"></select>
+            </label>
+            <button id="reset-budgets-btn" class="btn ghost sm" type="button">Reset Targets</button>
+          </div>
+        </div>
+
+        <div class="budget-summary" id="budget-summary"></div>
+
+        <div class="table-wrap budget-table-wrap">
+          <table id="budget-table">
+            <thead>
+              <tr id="budget-table-head">
+                <th>Month</th>
+                <th class="num">Budget</th>
+                <th class="num">Actual</th>
+                <th class="num">Variance</th>
+                <th class="num">Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="workspace-grid">
+      <div class="workspace-left">
+        <article class="panel tree-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Account Tree &amp; Balance Sheet</h2>
+              <p class="panel-subtitle">Click an account to filter transactions</p>
+            </div>
+            <div class="tree-actions">
+              <div class="export-group" role="group" aria-label="Export Balance Sheet">
+                <button class="btn ghost sm export-btn" type="button" data-export-report="balance-sheet" data-export-format="csv">CSV</button>
+                <button class="btn ghost sm export-btn" type="button" data-export-report="balance-sheet" data-export-format="json">JSON</button>
+              </div>
+              <button id="tree-filter-clear" class="btn ghost sm hidden" type="button">Clear Filter</button>
+              <button id="expand-tree-btn" class="btn ghost sm" type="button">Expand All</button>
+              <button id="collapse-tree-btn" class="btn ghost sm" type="button">Collapse</button>
+            </div>
+          </div>
+          <div id="account-tree" class="account-tree"></div>
+        </article>
+
+        <article class="panel txn-panel">
+          <div class="panel-header">
+            <div class="txn-title-row">
+              <h2>Transactions</h2>
+              <span id="txn-count" class="pill-muted">0</span>
+            </div>
+            <input id="txn-filter" type="search" placeholder="Filter payee, narration, or account...">
+          </div>
+          <div class="table-wrap txn-table-wrap">
             <table id="txn-table">
               <thead>
                 <tr>
@@ -85,8 +284,31 @@
               <tbody></tbody>
             </table>
           </div>
-        </div>
+        </article>
       </div>
+
+      <article class="panel editor-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Live Beancount Editor</h2>
+            <p class="panel-subtitle">Real-time syntax, double-entry &amp; balance-assertion checks</p>
+          </div>
+          <div class="editor-meta">
+            <span id="sync-status" class="pill-muted">Synced</span>
+            <span id="editor-error-summary" class="editor-error-summary"></span>
+          </div>
+        </div>
+
+        <div class="editor-shell">
+          <div id="line-gutter" class="line-gutter" aria-hidden="true"></div>
+          <div class="editor-code-area">
+            <div id="editor-highlights" class="editor-highlights" aria-hidden="true"></div>
+            <textarea id="ledger-editor" spellcheck="false" wrap="off" aria-label="Beancount Ledger Source"></textarea>
+          </div>
+        </div>
+
+        <div id="issues-box" class="issues-box"></div>
+      </article>
     </section>
   </main>
 
