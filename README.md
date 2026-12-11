@@ -26,15 +26,3 @@ Launch the local web UI (defaults to `http://127.0.0.1:8000`):
 ```bash
 PYTHONPATH=src python3 -m ledger_forecaster.server --port 8000
 ```
-
-## Remaining 8+ Hour C2 Roadmap
-
-1. **Cost-Basis Lot Tracker**: Full FIFO, LIFO, and average-cost lot matching for investment accounts (`{cost}` / `@ price` syntax), realized vs. unrealized capital gains, and wash-sale or split adjustments.
-2. **SQL-Like Ledger Query Engine**: Lexer, parser, and evaluator supporting `SELECT ... FROM ... WHERE ... GROUP BY ... ORDER BY` over postings and transactions (e.g., `BQL`-style aggregations and date windows).
-3. **Stochastic 10-Year Cash-Flow & Monte Carlo Engine**: Recurring rule scheduler (inflation indexing, tax brackets, seasonal events) paired with correlated return/inflation Monte Carlo simulation over 10-year horizons.
-
-### Done-When Benchmarks
-
-- Lot tracker matches reference FIFO/LIFO/average-cost capital gains tables across multi-split synthetic portfolios with zero rounding drift.
-- Ledger query engine parses and executes aggregate queries across **100,000 synthetic transactions** in under **200 ms**.
-- Monte Carlo 10-year cash-flow engine runs 1,000+ simulation paths across recurring rules in under **200 ms** and renders percentile fan charts in the Chrome UI.
